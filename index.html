@@ -964,6 +964,105 @@
             .card { opacity: 1; }
             html { scroll-behavior: auto; }
         }
+        /* Command Palette & Live Editor Stats */
+        .search-kbd {
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: var(--surface-2, rgba(128,128,128,0.12));
+            color: var(--ink-muted, #888);
+            border: 1px solid var(--border, rgba(128,128,128,0.2));
+            cursor: pointer;
+            user-select: none;
+            margin-right: 6px;
+            flex-shrink: 0;
+        }
+        .cmd-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(10, 10, 18, 0.55);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            display: none;
+            align-items: flex-start;
+            justify-content: center;
+            padding: 12vh 16px 16px;
+            z-index: 1200;
+        }
+        .cmd-overlay.open { display: flex; }
+        .cmd-palette {
+            width: 100%;
+            max-width: 560px;
+            background: var(--surface, #1e1e2e);
+            color: var(--ink, #f5f5f7);
+            border: 1px solid var(--border, rgba(255,255,255,0.12));
+            border-radius: 16px;
+            box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+            overflow: hidden;
+            animation: cmdIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes cmdIn {
+            from { opacity: 0; transform: translateY(-10px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .cmd-input-wrap {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border, rgba(255,255,255,0.1));
+        }
+        .cmd-input-wrap input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: inherit;
+            font-size: 15px;
+            font-family: inherit;
+        }
+        .cmd-list {
+            max-height: 340px;
+            overflow-y: auto;
+            padding: 8px;
+        }
+        .cmd-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.12s ease;
+        }
+        .cmd-item:hover, .cmd-item.active {
+            background: var(--accent-soft, rgba(90, 83, 232, 0.18));
+        }
+        .cmd-item-sub {
+            font-size: 12px;
+            color: var(--ink-muted, #888);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 220px;
+        }
+        .cmd-empty {
+            padding: 24px 16px;
+            text-align: center;
+            color: var(--ink-muted, #888);
+            font-size: 13px;
+        }
+        .editor-stats {
+            font-size: 12px;
+            color: var(--ink-muted, #888);
+            padding: 4px 2px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
     </style>
 </head>
 <body>
@@ -1044,6 +1143,7 @@
         <div class="search-box">
             <svg class="ic ic-search"><use href="#i-search"/></svg>
             <input type="text" id="searchInput" placeholder="Search your notes…" aria-label="Search notes" autocomplete="off" enterkeyhint="search" oninput="filterNotes()">
+            <kbd class="search-kbd" onclick="openCmdPalette()" title="Command Palette (Ctrl/Cmd + K)">⌘K</kbd>
             <button type="button" class="search-clear" id="searchClear" onclick="clearSearch()" aria-label="Clear search" tabindex="-1">
                 <svg class="ic"><use href="#i-x"/></svg>
             </button>
@@ -1115,6 +1215,7 @@
             <input type="text" class="input-title" id="noteTitle" placeholder="Title" aria-label="Note title">
             <div class="tag-picker" id="tagPicker"></div>
             <textarea class="input-body" id="noteText" placeholder="Start writing…" aria-label="Note body"></textarea>
+            <div class="editor-stats" id="editorStats" aria-live="polite">0 words · 0 chars</div>
             <div class="rich-preview" id="richPreview" aria-label="Markdown preview"></div>
             <div class="editor-meta" id="editorMeta"></div>
         </div>
@@ -1345,6 +1446,17 @@
     </div>
 
     <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="handleImportFile(event)">
+
+    <div class="cmd-overlay" id="cmdPaletteOverlay" onclick="if(event.target===this) closeCmdPalette()" role="dialog" aria-modal="true" aria-label="Command Palette">
+        <div class="cmd-palette">
+            <div class="cmd-input-wrap">
+                <svg class="ic"><use href="#i-search"/></svg>
+                <input type="text" id="cmdInput" placeholder="Type a command or search notes…" autocomplete="off" oninput="renderCmdPalette()" onkeydown="handleCmdKey(event)">
+                <kbd class="search-kbd" onclick="closeCmdPalette()">ESC</kbd>
+            </div>
+            <div class="cmd-list" id="cmdList"></div>
+        </div>
+    </div>
 
     <script>
         // ============ Crash-proof storage ============
@@ -3169,10 +3281,18 @@
                 const modalOpen = document.getElementById('editorModal').classList.contains('open');
                 const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '');
 
+                if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+                    e.preventDefault();
+                    const ov = document.getElementById('cmdPaletteOverlay');
+                    if (ov && ov.classList.contains('open')) closeCmdPalette();
+                    else openCmdPalette();
+                    return;
+                }
                 if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && modalOpen) { e.preventDefault(); saveNote(); return; }
 
                 if (e.key === 'Escape') {
-                    if (modalOpen && previewOn) setPreview(false);
+                    if (document.getElementById('cmdPaletteOverlay')?.classList.contains('open')) closeCmdPalette();
+                    else if (modalOpen && previewOn) setPreview(false);
                     else if (document.getElementById('colorPop').classList.contains('open')) closeColorPop();
                     else if (bulkMode && !document.getElementById('bulkEditOverlay').classList.contains('open')) exitBulkMode();
                     else if (document.getElementById('bulkEditOverlay').classList.contains('open')) closeBulkEdit();
@@ -3439,6 +3559,103 @@
                 manifestUrl = URL.createObjectURL(blob);
                 document.getElementById('manifestLink').href = manifestUrl;
             } catch (e) { /* inline manifest stays */ }
+        }
+        // ============ Command Palette & Live Editor Stats ============
+        let cmdActiveIdx = 0;
+        let cmdResults = [];
+
+        function updateEditorStats() {
+            const ta = document.getElementById('noteText');
+            const el = document.getElementById('editorStats');
+            if (!ta || !el) return;
+            const text = ta.value || '';
+            const trimmed = text.trim();
+            const words = trimmed ? trimmed.split(/\s+/).length : 0;
+            const chars = text.length;
+            const mins = Math.max(1, Math.ceil(words / 200));
+            el.textContent = words > 0
+                ? `${words} word${words === 1 ? '' : 's'} · ${chars} char${chars === 1 ? '' : 's'} · ~${mins} min read`
+                : '0 words · 0 chars';
+        }
+
+        document.getElementById('noteText')?.addEventListener('input', updateEditorStats);
+
+        function openCmdPalette() {
+            const ov = document.getElementById('cmdPaletteOverlay');
+            const inp = document.getElementById('cmdInput');
+            if (!ov || !inp) return;
+            ov.classList.add('open');
+            inp.value = '';
+            cmdActiveIdx = 0;
+            renderCmdPalette();
+            requestAnimationFrame(() => inp.focus());
+        }
+
+        function closeCmdPalette() {
+            document.getElementById('cmdPaletteOverlay')?.classList.remove('open');
+        }
+
+        function renderCmdPalette() {
+            const list = document.getElementById('cmdList');
+            const q = (document.getElementById('cmdInput')?.value || '').trim().toLowerCase();
+            if (!list) return;
+
+            const actions = [
+                { label: 'New Note', sub: 'Create a blank note', run: () => { closeCmdPalette(); openNewNote?.(); } },
+                { label: 'Toggle Theme', sub: 'Switch light / dark mode', run: () => { closeCmdPalette(); toggleTheme?.(); } },
+                { label: 'View: All Notes', sub: 'Show active notes', run: () => { closeCmdPalette(); setView?.('all'); } },
+                { label: 'View: Favorites', sub: 'Show starred notes', run: () => { closeCmdPalette(); setView?.('favorites'); } },
+                { label: 'View: Archive', sub: 'Show archived notes', run: () => { closeCmdPalette(); setView?.('archive'); } },
+                { label: 'View: Trash', sub: 'Show deleted notes', run: () => { closeCmdPalette(); setView?.('trash'); } },
+                { label: 'Export Backup (JSON)', sub: 'Download all notes', run: () => { closeCmdPalette(); exportNotes?.(); } }
+            ];
+
+            const noteItems = (typeof notes !== 'undefined' ? notes : [])
+                .filter(n => !n.isTrashed)
+                .map(n => ({
+                    label: (n.title || 'Untitled Note').trim() || 'Untitled Note',
+                    sub: (n.body || '').replace(/\s+/g, ' ').slice(0, 60),
+                    run: () => { closeCmdPalette(); openNote?.(n.id); }
+                }));
+
+            const all = [...actions, ...noteItems];
+            cmdResults = q
+                ? all.filter(item => item.label.toLowerCase().includes(q) || item.sub.toLowerCase().includes(q)).slice(0, 12)
+                : all.slice(0, 10);
+
+            if (cmdActiveIdx >= cmdResults.length) cmdActiveIdx = Math.max(0, cmdResults.length - 1);
+
+            if (!cmdResults.length) {
+                list.innerHTML = '<div class="cmd-empty">No matching commands or notes</div>';
+                return;
+            }
+
+            list.innerHTML = cmdResults.map((item, idx) => `
+                <div class="cmd-item ${idx === cmdActiveIdx ? 'active' : ''}" data-cmd-idx="${idx}">
+                    <span>${escapeHtml(item.label)}</span>
+                    <span class="cmd-item-sub">${escapeHtml(item.sub)}</span>
+                </div>
+            `).join('');
+
+            list.querySelectorAll('.cmd-item').forEach(el => {
+                el.addEventListener('click', () => {
+                    const idx = Number(el.dataset.cmdIdx);
+                    cmdResults[idx]?.run();
+                });
+            });
+        }
+
+        function handleCmdKey(e) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (cmdResults.length) { cmdActiveIdx = (cmdActiveIdx + 1) % cmdResults.length; renderCmdPalette(); }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (cmdResults.length) { cmdActiveIdx = (cmdActiveIdx - 1 + cmdResults.length) % cmdResults.length; renderCmdPalette(); }
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                cmdResults[cmdActiveIdx]?.run();
+            }
         }
     </script>
 </body>
