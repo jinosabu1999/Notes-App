@@ -1,0 +1,9 @@
+{
+  "name": "notes-app",
+  "version": "1.0.0",
+  "description": "A self-contained, offline-first notes application with Markdown support and local persistence.",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "license": "MIT"
+}
