@@ -15,6 +15,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="manifest" id="manifestLink" href="data:application/manifest+json,%7B%22name%22%3A%22Velvet%20Notes%22%2C%22short_name%22%3A%22Velvet%22%2C%22display%22%3A%22standalone%22%7D">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%235a53e8'/%3E%3Cstop offset='1' stop-color='%239d4edd'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cg transform='translate(14 14) scale(1.5)' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z'/%3E%3Cline x1='16' y1='8' x2='2' y2='22'/%3E%3C/g%3E%3C/svg%3E">
+    <link rel="manifest" href="manifest.json">
 
     <style>
         /* ============================================================
@@ -3602,12 +3603,16 @@
 
             const actions = [
                 { label: 'New Note', sub: 'Create a blank note', run: () => { closeCmdPalette(); openNewNote?.(); } },
+                { label: 'Template: Daily Journal', sub: 'Start a daily reflection note', run: () => { closeCmdPalette(); createFromTemplate('journal'); } },
+                { label: 'Template: Meeting Notes', sub: 'Agenda, attendees, action items', run: () => { closeCmdPalette(); createFromTemplate('meeting'); } },
+                { label: 'Template: Weekly Goals', sub: 'Top priorities & checklist', run: () => { closeCmdPalette(); createFromTemplate('goals'); } },
                 { label: 'Toggle Theme', sub: 'Switch light / dark mode', run: () => { closeCmdPalette(); toggleTheme?.(); } },
                 { label: 'View: All Notes', sub: 'Show active notes', run: () => { closeCmdPalette(); setView?.('all'); } },
                 { label: 'View: Favorites', sub: 'Show starred notes', run: () => { closeCmdPalette(); setView?.('favorites'); } },
                 { label: 'View: Archive', sub: 'Show archived notes', run: () => { closeCmdPalette(); setView?.('archive'); } },
                 { label: 'View: Trash', sub: 'Show deleted notes', run: () => { closeCmdPalette(); setView?.('trash'); } },
-                { label: 'Export Backup (JSON)', sub: 'Download all notes', run: () => { closeCmdPalette(); exportNotes?.(); } }
+                { label: 'Export Backup (JSON)', sub: 'Download all notes as JSON', run: () => { closeCmdPalette(); exportNotes?.(); } },
+                { label: 'Export Markdown (.md)', sub: 'Download active notes as Markdown', run: () => { closeCmdPalette(); exportMarkdown(); } }
             ];
 
             const noteItems = (typeof notes !== 'undefined' ? notes : [])
@@ -3656,6 +3661,56 @@
                 e.preventDefault();
                 cmdResults[cmdActiveIdx]?.run();
             }
+        }
+        // ============ Note Templates & Markdown Export ============
+        const NOTE_TEMPLATES = {
+            journal: {
+                title: () => `Daily Journal — ${new Date().toLocaleDateString()}`,
+                text: '# Gratitude\n- \n\n# Focus Today\n- [ ] \n\n# Reflections\n> '
+            },
+            meeting: {
+                title: () => `Meeting Notes — ${new Date().toLocaleDateString()}`,
+                text: '## Attendees\n- \n\n## Agenda\n- \n\n## Action Items\n- [ ] '
+            },
+            goals: {
+                title: () => 'Weekly Goals',
+                text: '# Top 3 Priorities\n- [ ] \n- [ ] \n- [ ] \n\n# Notes\n'
+            }
+        };
+
+        function createFromTemplate(key) {
+            const tpl = NOTE_TEMPLATES[key];
+            if (!tpl) return;
+            if (typeof openNewNote === 'function') openNewNote();
+            const titleEl = document.getElementById('noteTitle');
+            const textEl = document.getElementById('noteText');
+            if (titleEl) titleEl.value = tpl.title();
+            if (textEl) textEl.value = tpl.text;
+            updateEditorStats();
+            if (typeof editorChanged === 'function') editorChanged();
+        }
+
+        function exportMarkdown() {
+            const active = (typeof notes !== 'undefined' ? notes : []).filter(n => !n.isTrashed);
+            if (!active.length) {
+                if (typeof showToast === 'function') showToast('No active notes to export.');
+                return;
+            }
+            const md = active.map(n => {
+                const title = (n.title || 'Untitled Note').trim();
+                const tags = Array.isArray(n.tags) && n.tags.length ? `\n_Tags: ${n.tags.join(', ')}_\n` : '';
+                return `# ${title}\n${tags}\n${n.text || ''}\n`;
+            }).join('\n---\n\n');
+            const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `notes-export-${new Date().toISOString().slice(0, 10)}.md`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            if (typeof showToast === 'function') showToast(`Exported ${active.length} note${active.length === 1 ? '' : 's'} as Markdown.`);
         }
     </script>
 </body>
