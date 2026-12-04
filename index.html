@@ -1356,7 +1356,14 @@
                 catch (e) { return this.memory[key] ?? null; }
             },
             set(key, value) {
-                try { if (this.available) { localStorage.setItem(key, value); return true; } } catch (e) {}
+                try { if (this.available) { localStorage.setItem(key, value); return true; } } catch (e) {
+                    if (!this._quotaWarned) {
+                        this._quotaWarned = true;
+                        if (typeof showToast === 'function') {
+                            showToast('Browser storage is full — changes are kept in memory only. Export a backup.', { duration: 6000 });
+                        }
+                    }
+                }
                 this.memory[key] = value;
                 return false;
             },
@@ -2421,9 +2428,9 @@
                 const line = escapeHtml(raw);
                 if (/^\s*---+\s*$/.test(raw)) return '<span class="md-hr"></span>';
                 const h = raw.match(/^(#{1,3})\s+(.+)$/);
-                if (h) return `<span class="md-h${h[1].length}">${linkifyHtml(mdInline(h[2]))}</span>`;
+                if (h) return `<span class="md-h${h[1].length}">${linkifyHtml(mdInline(escapeHtml(h[2])))}</span>`;
                 const q = raw.match(/^>\s?(.*)$/);
-                if (q) return `<span class="md-quote">${linkifyHtml(mdInline(q[1]))}</span>`;
+                if (q) return `<span class="md-quote">${linkifyHtml(mdInline(escapeHtml(q[1])))}</span>`;
                 return linkifyHtml(mdInline(line));
             }).join('<br>');
         }
